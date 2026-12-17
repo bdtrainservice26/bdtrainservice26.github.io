@@ -195,6 +195,9 @@
       locale: "en-GB",
     };
     if (!bn) document.documentElement.lang = "en";
+    // Header + tab title in the viewer's language from the start (before any share loads).
+    document.title = L10N.title(null) + " — BD Train Service";
+    document.getElementById("title").textContent = L10N.title(null);
 
     const $ = (id) => document.getElementById(id);
     const num = (n) => Number(n).toLocaleString(L10N.locale);
