@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>লাইভ লোকেশন — BD Train Service</title>
+  <link rel="icon" href="favicon.ico">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <style>
+    :root {
+      --bg: #f6f8f6; --surface: #ffffff; --text: #1b2620; --muted: #5b6b62;
+      --primary: #0a5b2e; --border: #dde5df; --live: #dc2626; --stale: #b45309;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f1512; --surface: #17201b; --text: #e6ede8; --muted: #9fb0a6;
+        --primary: #5fd08f; --border: #2a3830; --live: #f87171; --stale: #f0c56a;
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      display: flex; flex-direction: column;
+      background: var(--bg); color: var(--text);
+      font-family: "Hind Siliguri", "Noto Sans Bengali", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    header {
+      background: #0a5b2e; color: #fff;
+      padding: 12px 16px calc(12px) 16px;
+      display: flex; align-items: center; gap: 10px;
+    }
+    header img { width: 32px; height: 32px; border-radius: 8px; }
+    header .t { font-weight: 800; font-size: 17px; line-height: 1.2; }
+    header .s { font-size: 12.5px; opacity: .8; }
+    #map { flex: 1; min-height: 240px; }
+    .panel {
+      background: var(--surface); border-top: 1px solid var(--border);
+      padding: 12px 16px calc(14px + env(safe-area-inset-bottom));
+    }
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 700;
+      border: 1px solid currentColor;
+    }
+    .pill.live { color: var(--live); }
+    .pill.stale { color: var(--stale); }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+    .pill.live .dot { animation: pulse 1.2s ease-in-out infinite; }
+    @keyframes pulse { 50% { opacity: .25; } }
+    .train { font-weight: 800; font-size: 16px; margin: 8px 0 2px; }
+    .meta { color: var(--muted); font-size: 13.5px; margin: 2px 0; }
+    .btns { display: flex; gap: 8px; margin-top: 10px; }
+    .btn {
+      flex: 1; text-align: center; text-decoration: none; cursor: pointer;
+      padding: 10px 8px; border-radius: 10px; font-weight: 700; font-size: 14px;
+      border: 1px solid var(--primary); color: var(--primary); background: transparent;
+      font-family: inherit;
+    }
+    .btn.primary { background: #0a5b2e; border-color: #0a5b2e; color: #fff; }
+    .msg { padding: 32px 20px; text-align: center; }
+    .msg h2 { margin: 0 0 8px; font-size: 20px; }
+    .msg p { color: var(--muted); margin: 0; line-height: 1.6; }
+    .hidden { display: none !important; }
+    .me {
+      width: 20px; height: 20px; border-radius: 50%;
+      background: #dc2626; border: 3px solid #fff;
+      box-shadow: 0 0 0 2px rgba(220,38,38,.35), 0 2px 6px rgba(0,0,0,.35);
+    }
+    .me.stale { background: #b45309; box-shadow: 0 0 0 2px rgba(180,83,9,.35), 0 2px 6px rgba(0,0,0,.35); }
+    .arrived {
+      margin-top: 8px; padding: 8px 12px; border-radius: 10px; font-weight: 700;
+      background: rgba(22,163,74,.12); color: #15803d; border: 1px solid rgba(22,163,74,.45);
+    }
+    @media (prefers-color-scheme: dark) { .arrived { color: #4ade80; } }
+    .flag { font-size: 22px; line-height: 1; filter: drop-shadow(0 1px 2px rgba(0,0,0,.4)); }
+    footer { font-size: 11.5px; color: var(--muted); margin-top: 8px; }
+    footer a { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <img src="icon.png" alt="">
+    <div>
+      <div class="t" id="title">লাইভ লোকেশন</div>
+      <div class="s" id="subtitle">BD Train Service</div>
+    </div>
+  </header>
+
+  <div id="map" class="hidden"></div>
+
+  <div class="panel hidden" id="panel">
+    <div class="row">
+      <span class="pill live" id="status"><span class="dot"></span><span id="statusText"></span></span>
+      <span class="meta" id="speed"></span>
+    </div>
+    <div class="train hidden" id="train"></div>
+    <div class="meta hidden" id="dest"></div>
+    <div class="arrived hidden" id="arrived"></div>
+    <div class="meta" id="updated"></div>
+    <div class="meta" id="until"></div>
+    <div class="btns">
+      <a class="btn primary" id="gmaps" target="_blank" rel="noopener"></a>
+      <button class="btn" id="follow" type="button"></button>
+    </div>
+    <footer id="foot"></footer>
+  </div>
+
+  <div class="msg" id="msg">
+    <h2 id="msgTitle"></h2>
+    <p id="msgBody"></p>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    // Public web config of the BD Train Service Firebase project (not a
+    // secret — access is controlled by Firestore security rules: a share can
+    // be read only with its random id, and only until it expires).
+    const app = initializeApp({
+      apiKey: "AIzaSyBWS8WSaqBFMknV1dAhg-ETg3dJNaOTKYo",
+      authDomain: "bd-train-service.firebaseapp.com",
+      projectId: "bd-train-service",
+      appId: "1:473020714648:web:e93a9ac6770e6db8c9caed",
+    });
+    const db = getFirestore(app);
+
+    const langParam = new URLSearchParams(location.search).get("lang");
+    const bn = langParam ? langParam !== "en"
+                         : !(navigator.language || "").toLowerCase().startsWith("en");
+    const L10N = bn ? {
+      title: (n) => n ? `${n}-এর লাইভ লোকেশন` : "লাইভ লোকেশন",
+      live: "লাইভ",
+      stale: "সংযোগ নেই — শেষ জানা অবস্থান",
+      updated: (a) => `সর্বশেষ আপডেট: ${a}`,
+      until: (t) => `শেয়ার চলবে ${t} পর্যন্ত`,
+      speed: (k) => `গতি ~${k} কিমি/ঘণ্টা`,
+      gmaps: "Google Maps-এ খুলুন",
+      follow: "অনুসরণ করুন",
+      following: "অনুসরণ চলছে ✓",
+      justNow: "এইমাত্র",
+      sec: (n) => `${n} সেকেন্ড আগে`,
+      min: (n) => `${n} মিনিট আগে`,
+      hr: (n) => `${n} ঘণ্টা আগে`,
+      accuracy: (m) => `নির্ভুলতা ~${m} মিটার`,
+      loadingT: "লোকেশন লোড হচ্ছে…",
+      loadingB: "একটু অপেক্ষা করুন।",
+      endedT: "শেয়ার শেষ হয়েছে",
+      endedB: "এই লাইভ লোকেশন শেয়ারটি বন্ধ করা হয়েছে বা সময় শেষ হয়ে গেছে। নতুন লিংক চেয়ে নিন।",
+      badT: "লিংকটি সঠিক নয়",
+      badB: "পুরো লিংকটি ঠিকমতো কপি হয়েছে কিনা দেখুন, অথবা নতুন লিংক চেয়ে নিন।",
+      staleNote: "ফোনের নেটওয়ার্ক না থাকলে (ট্রেনে প্রায়ই হয়) আপডেট কিছুক্ষণ থেমে থাকতে পারে।",
+      dest: (n) => `🚉 নামবেন: ${n}`,
+      left: (km) => ` · আরও ~${km} কিমি (সরলরেখায়)`,
+      arrived: (n) => n ? `✅ ${n}-এ পৌঁছেছেন` : "✅ গন্তব্যে পৌঁছেছেন",
+      arrivedEndT: "নিরাপদে পৌঁছেছেন ✅",
+      arrivedEndB: (n) => (n ? `${n}-এ` : "গন্তব্যে") + " পৌঁছানোর পর লাইভ লোকেশন শেয়ার নিজে থেকে বন্ধ হয়েছে।",
+      foot: 'BD Train Service অ্যাপ থেকে শেয়ার করা · ম্যাপ © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+      locale: "bn-BD",
+    } : {
+      title: (n) => n ? `${n}'s live location` : "Live location",
+      live: "Live",
+      stale: "No connection — last known location",
+      updated: (a) => `Last update: ${a}`,
+      until: (t) => `Sharing until ${t}`,
+      speed: (k) => `Speed ~${k} km/h`,
+      gmaps: "Open in Google Maps",
+      follow: "Follow",
+      following: "Following ✓",
+      justNow: "just now",
+      sec: (n) => `${n} sec ago`,
+      min: (n) => `${n} min ago`,
+      hr: (n) => `${n} hr ago`,
+      accuracy: (m) => `accuracy ~${m} m`,
+      loadingT: "Loading location…",
+      loadingB: "Please wait.",
+      endedT: "Sharing has ended",
+      endedB: "This live location share was stopped or has expired. Ask for a new link.",
+      badT: "This link is not valid",
+      badB: "Check that the whole link was copied, or ask for a new one.",
+      staleNote: "Updates can pause while the phone has no network (common on trains).",
+      dest: (n) => `🚉 Getting off at: ${n}`,
+      left: (km) => ` · ~${km} km to go (straight line)`,
+      arrived: (n) => n ? `✅ Arrived at ${n}` : "✅ Arrived",
+      arrivedEndT: "Arrived safely ✅",
+      arrivedEndB: (n) => "Live location sharing stopped automatically after arriving" + (n ? ` at ${n}.` : "."),
+      foot: 'Shared from the BD Train Service app · Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+      locale: "en-GB",
+    };
+    if (!bn) document.documentElement.lang = "en";
+
+    const $ = (id) => document.getElementById(id);
+    const num = (n) => Number(n).toLocaleString(L10N.locale);
+    const clock = (d) => d.toLocaleTimeString(L10N.locale,
+        { timeZone: "Asia/Dhaka", hour: "numeric", minute: "2-digit" });
+
+    function showMessage(t, b) {
+      $("msgTitle").textContent = t;
+      $("msgBody").textContent = b;
+      $("msg").classList.remove("hidden");
+      $("map").classList.add("hidden");
+      $("panel").classList.add("hidden");
+    }
+
+    const id = new URLSearchParams(location.search).get("id") || "";
+    if (!/^[A-Za-z0-9]{20,40}$/.test(id)) {
+      showMessage(L10N.badT, L10N.badB);
+      throw new Error("bad id");
+    }
+    showMessage(L10N.loadingT, L10N.loadingB);
+
+    let map, marker, circle, trail, destMarker, follow = true, data = null, everLoaded = false;
+
+    // Straight-line distance in km (haversine).
+    function km(aLat, aLng, bLat, bLng) {
+      const R = 6371, r = Math.PI / 180;
+      const dLat = (bLat - aLat) * r, dLng = (bLng - aLng) * r;
+      const h = Math.sin(dLat / 2) ** 2 + Math.cos(aLat * r) * Math.cos(bLat * r) * Math.sin(dLng / 2) ** 2;
+      return 2 * R * Math.asin(Math.sqrt(h));
+    }
+
+    // Shown if the share is deleted after an "arrived" update.
+    function endedMessage() {
+      if (data && data.status === "arrived") {
+        showMessage(L10N.arrivedEndT, L10N.arrivedEndB(data.destName || ""));
+      } else if (everLoaded) {
+        showMessage(L10N.endedT, L10N.endedB);
+      } else {
+        showMessage(L10N.badT, L10N.badB);
+      }
+    }
+    const STALE_MS = 2 * 60 * 1000;
+
+    function ensureMap(lat, lng) {
+      if (map) return;
+      $("msg").classList.add("hidden");
+      $("map").classList.remove("hidden");
+      $("panel").classList.remove("hidden");
+      map = L.map("map", { zoomControl: true }).setView([lat, lng], 14);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19, attribution: "© OpenStreetMap",
+      }).addTo(map);
+      trail = L.polyline([], { color: "#dc2626", weight: 4, opacity: .55 }).addTo(map);
+      circle = L.circle([lat, lng], { radius: 0, color: "#dc2626", weight: 1, fillOpacity: .08 }).addTo(map);
+      marker = L.marker([lat, lng], {
+        icon: L.divIcon({ className: "", html: '<div class="me" id="me"></div>', iconSize: [20, 20], iconAnchor: [10, 10] }),
+      }).addTo(map);
+      map.on("dragstart", () => { follow = false; renderFollow(); });
+      $("foot").innerHTML = L10N.foot;
+      $("follow").addEventListener("click", () => {
+        follow = true; renderFollow();
+        if (data) map.setView([data.lat, data.lng], Math.max(map.getZoom(), 14));
+      });
+      renderFollow();
+    }
+
+    function renderFollow() {
+      $("follow").textContent = follow ? L10N.following : L10N.follow;
+    }
+
+    function ago(ms) {
+      const s = Math.max(0, Math.round(ms / 1000));
+      if (s < 15) return L10N.justNow;
+      if (s < 60) return L10N.sec(num(s));
+      const m = Math.round(s / 60);
+      if (m < 60) return L10N.min(num(m));
+      return L10N.hr(num(Math.round(m / 60)));
+    }
+
+    // Position time = the OLDER of the server write time and the GPS fix time,
+    // so a point that was queued offline is never shown as fresher than it is.
+    function positionTime(d) {
+      const u = d.updatedAt?.toDate?.();
+      const f = d.fixAt?.toDate?.();
+      if (u && f) return f < u ? f : u;
+      return u || f || null;
+    }
+
+    function render() {
+      if (!data) return;
+      const now = Date.now();
+      const exp = data.expiresAt?.toDate?.();
+      if (exp && exp.getTime() <= now) {
+        showMessage(L10N.endedT, L10N.endedB);
+        return;
+      }
+      const t = positionTime(data);
+      const age = t ? now - t.getTime() : Infinity;
+      const stale = age > STALE_MS;
+
+      $("status").className = "pill " + (stale ? "stale" : "live");
+      $("statusText").textContent = stale ? L10N.stale : L10N.live;
+      const me = document.getElementById("me");
+      if (me) me.className = "me" + (stale ? " stale" : "");
+
+      const kmh = (data.speed || 0) * 3.6;
+      $("speed").textContent = !stale && kmh >= 5 ? L10N.speed(num(Math.round(kmh))) : "";
+
+      const acc = data.accuracy ? " · " + L10N.accuracy(num(Math.round(data.accuracy))) : "";
+      $("updated").textContent = (t ? L10N.updated(ago(age)) : "") + acc +
+          (stale ? " — " + L10N.staleNote : "");
+      $("until").textContent = exp ? L10N.until(clock(exp)) : "";
+
+      const hasDest = typeof data.destLat === "number" && typeof data.destLng === "number";
+      if (data.destName) {
+        let txt = L10N.dest(data.destName);
+        if (hasDest && data.status !== "arrived") {
+          const k = km(data.lat, data.lng, data.destLat, data.destLng);
+          txt += L10N.left(num(k >= 10 ? Math.round(k) : Math.round(k * 10) / 10));
+        }
+        $("dest").textContent = txt;
+        $("dest").classList.remove("hidden");
+      } else {
+        $("dest").classList.add("hidden");
+      }
+      if (data.status === "arrived") {
+        $("arrived").textContent = L10N.arrived(data.destName || "");
+        $("arrived").classList.remove("hidden");
+      } else {
+        $("arrived").classList.add("hidden");
+      }
+      if (map && hasDest && !destMarker) {
+        destMarker = L.marker([data.destLat, data.destLng], {
+          icon: L.divIcon({ className: "", html: '<div class="flag">🏁</div>', iconSize: [24, 24], iconAnchor: [4, 22] }),
+          title: data.destName || "",
+        }).addTo(map);
+      }
+    }
+
+    onSnapshot(doc(db, "live_shares", id), (snap) => {
+      if (!snap.exists()) { endedMessage(); return; }
+      const d = snap.data();
+      if (typeof d.lat !== "number" || typeof d.lng !== "number") return;
+      data = d;
+      everLoaded = true;
+      ensureMap(d.lat, d.lng);
+
+      const ll = [d.lat, d.lng];
+      marker.setLatLng(ll);
+      circle.setLatLng(ll).setRadius(Math.min(d.accuracy || 0, 2000));
+      const pts = trail.getLatLngs();
+      const last = pts[pts.length - 1];
+      if (!last || last.lat !== d.lat || last.lng !== d.lng) trail.addLatLng(ll);
+      if (follow) map.panTo(ll);
+
+      document.title = L10N.title(d.ownerName) + " — BD Train Service";
+      $("title").textContent = L10N.title(d.ownerName);
+      if (d.train) { $("train").textContent = "🚆 " + d.train; $("train").classList.remove("hidden"); }
+      $("gmaps").textContent = L10N.gmaps;
+      $("gmaps").href = `https://www.google.com/maps/search/?api=1&query=${d.lat},${d.lng}`;
+      render();
+    }, (err) => {
+      // permission-denied = expired, stopped (deleted) or never existed.
+      console.warn(err);
+      endedMessage();
+    });
+
+    setInterval(render, 5000);
+  </script>
+</body>
+</html>
